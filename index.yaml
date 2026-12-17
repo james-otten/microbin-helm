@@ -2,6 +2,23 @@ apiVersion: v1
 entries:
   microbin:
   - apiVersion: v2
+    appVersion: 2.1.4
+    created: "2026-12-17T01:54:56.685218384Z"
+    description: Microbin - File sharing made easy
+    digest: 7aa292add9d3459e3b66720dcc2f87d3c801013d4bb3d74d04f212d41dda3b44
+    home: https://github.com/james-otten/microbin-helm
+    icon: https://microbin.eu/img/logo-square.png
+    maintainers:
+    - email: info@jamesotten.com
+      name: james-otten
+    name: microbin
+    sources:
+    - https://github.com/james-otten/microbin-helm
+    type: application
+    urls:
+    - https://github.com/james-otten/microbin-helm/releases/download/microbin-0.4.0/microbin-0.4.0.tgz
+    version: 0.4.0
+  - apiVersion: v2
     appVersion: 2.1.0
     created: "2026-02-01T00:12:13.73190861Z"
     description: Microbin - File sharing made easy
@@ -53,4 +70,4 @@ entries:
     urls:
     - https://github.com/james-otten/microbin-helm/releases/download/microbin-0.1.0/microbin-0.1.0.tgz
     version: 0.1.0
-generated: "2026-02-01T00:12:13.731921744Z"
+generated: "2026-12-17T01:54:56.685229567Z"
