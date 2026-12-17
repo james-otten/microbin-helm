@@ -10,4 +10,85 @@
 
 {{ template "chart.sourcesSection" . }}
 
+## Defaults
+
+The chart is safe to install with no values:
+
+* microbin runs as an unprivileged user (uid 10001) with a read-only root filesystem, no capabilities, and the `RuntimeDefault` seccomp profile. Its data directory is always a mounted volume: a PVC by default, or an `emptyDir` when `persistence.enabled` is `false`.
+* The pod uses its own ServiceAccount and the API token is not mounted.
+* Startup, liveness and readiness probes check the TCP port. They do not request `/` because microbin answers `401` there when `MICROBIN_BASIC_AUTH_*` is set. Swap in an HTTP probe through `startupProbe`, `livenessProbe` and `readinessProbe` if you do not use basic auth.
+* The image tag defaults to the chart `appVersion`.
+* No Secret is referenced unless you ask for one, and in that case microbin falls back to its built-in admin credentials (`admin` / `m1cr0b1n`). Always set your own with `secret.create` and `secret.data`, or point `secret.name` at an existing Secret.
+
+microbin keeps a local database on a `ReadWriteOnce` volume, so the chart always runs a single replica. There is deliberately no `replicas`, autoscaler, `PodDisruptionBudget` or topology spread constraint.
+
+### Secrets
+
+```yaml
+secret:
+  create: true
+  data:
+    MICROBIN_ADMIN_USERNAME: admin
+    MICROBIN_ADMIN_PASSWORD: change-me
+```
+
+The Secret is named after the release unless `secret.name` is set, and the pod restarts when its contents change. To use a Secret you manage yourself, set `secret.name` and leave `secret.create` as `false`. The pod will not start until that Secret exists, and it is not restarted when the Secret changes.
+
+### Public URL
+
+microbin builds the links it generates from `hostname`. The scheme is `https` when `ingress.tls.enabled` is `true` and `http` otherwise. If TLS is terminated in front of the cluster, for example by a load balancer, set the full URL with `publicUrl`:
+
+```yaml
+hostname: bin.example.com
+publicUrl: https://bin.example.com
+```
+
+### Ingress
+
+`hostname` is always routed. Add more hostnames with `ingress.extraHosts`, and give them certificates with `ingress.extraTls`:
+
+```yaml
+ingress:
+  enabled: true
+  tls:
+    enabled: true
+    secretName: microbin-tls
+  extraHosts:
+    - bin.example.org
+  extraTls:
+    - secretName: microbin-org-tls
+      hosts:
+        - bin.example.org
+```
+
+### Network policy
+
+`networkPolicy.enabled` creates a policy that only restricts ingress to the microbin port. Egress is left open because microbin makes outbound requests for update checks. Restrict the sources with `networkPolicy.ingressFrom`, for example to the namespace of your ingress controller. The `helm test` pod is a source too, so it is blocked once `ingressFrom` is set unless it matches one of the peers.
+
+### Testing
+
+`helm test <release>` requests the Service from a short-lived pod and passes when microbin answers over HTTP. A `401` counts as success so that it also works with basic auth enabled.
+
+## Upgrading to 0.4.0
+
+0.4.0 changes some defaults. Check these before upgrading an existing release:
+
+* **Non-root and read-only root filesystem.** microbin used to run as root. Data already on the volume was written by root; `fsGroup` makes it writable for the new user on volume types that honour `fsGroup`. On types that do not (for example NFS), change the ownership of the data yourself, or restore the old behaviour:
+
+  ```yaml
+  podSecurityContext:
+    runAsNonRoot: false
+    runAsUser: 0
+    runAsGroup: 0
+  securityContext:
+    readOnlyRootFilesystem: false
+  ```
+
+* **`persistence.storageClass` is empty by default.** It used to be `standard`. A StatefulSet cannot change its `volumeClaimTemplates`, so if your existing PVC was created with `standard`, set `persistence.storageClass: standard` or the upgrade is rejected.
+* **`secret.name` is empty by default.** It used to be `microbin` and was always referenced. If you rely on an existing Secret called `microbin`, set `secret.name: microbin`. Without it microbin now starts with its default admin credentials. With `secret.create: true` and no name, the Secret is now named after the release instead of `microbin`.
+* **The public URL scheme follows `ingress.tls.enabled`.** It used to follow `persistence.enabled`, so a default install generated `https://` links. If you rely on `https` without enabling ingress TLS, set `publicUrl`.
+* **The image tag defaults to `appVersion` (`2.1.4`) instead of `latest`.** `latest` currently points at the same image. Set `image.tag: latest` to keep tracking it; the pull policy then becomes `Always`.
+* **`resources` now sets requests** (`10m` CPU, `32Mi` memory) and no limits.
+* `service.type: ExternalName` is no longer accepted. It never worked because the chart did not render `externalName`.
+
 {{ template "chart.valuesSection" . }}

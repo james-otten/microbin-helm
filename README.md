@@ -10,4 +10,4 @@ helm repo add microbin https://microbin-helm.jamesotten.com
 
 ## Docs
 
-See [README.md](./charts/microbin/README.md)
+See [README.md](./charts/microbin/README.md) for the chart's defaults, usage notes, and every value. Upgrading from 0.3.x? Read its [upgrade notes](./charts/microbin/README.md#upgrading-to-040) first: several defaults changed.

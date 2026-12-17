@@ -1,4 +1,5 @@
 {{- if .Values.ingress.enabled -}}
+{{- $hosts := prepend .Values.ingress.extraHosts .Values.hostname }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -13,14 +14,22 @@ spec:
   {{- with .Values.ingress.className }}
   ingressClassName: {{ . }}
   {{- end }}
-  {{- if .Values.ingress.tls.enabled }}
+  {{- if or .Values.ingress.tls.enabled .Values.ingress.extraTls }}
   tls:
+    {{- if .Values.ingress.tls.enabled }}
     - hosts:
-      - {{ .Values.hostname }}
-      secretName: {{ .Values.ingress.tls.secretName }}
+        - {{ .Values.hostname }}
+      {{- with .Values.ingress.tls.secretName }}
+      secretName: {{ . }}
+      {{- end }}
+    {{- end }}
+    {{- with .Values.ingress.extraTls }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
   {{- end }}
   rules:
-    - host: {{ .Values.hostname }}
+    {{- range $hosts }}
+    - host: {{ . }}
       http:
         paths:
           - path: /
@@ -30,4 +39,5 @@ spec:
                 name: {{ include "microbin.fullname" $ }}
                 port:
                   number: {{ $.Values.service.port }}
+    {{- end }}
 {{- end }}

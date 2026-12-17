@@ -1,0 +1,31 @@
+microbin {{ .Chart.AppVersion }} has been deployed as {{ include "microbin.fullname" . }}.
+
+{{- if .Values.ingress.enabled }}
+
+Open it at {{ include "microbin.publicUrl" . }}
+{{- else if contains "NodePort" .Values.service.type }}
+
+Get the URL with:
+  export NODE_PORT=$(kubectl get --namespace {{ .Release.Namespace }} -o jsonpath="{.spec.ports[0].nodePort}" services {{ include "microbin.fullname" . }})
+  export NODE_IP=$(kubectl get nodes --namespace {{ .Release.Namespace }} -o jsonpath="{.items[0].status.addresses[0].address}")
+  echo http://$NODE_IP:$NODE_PORT
+{{- else if contains "LoadBalancer" .Values.service.type }}
+
+Wait for the load balancer address, then open http://<address>:{{ .Values.service.port }}
+  kubectl get --namespace {{ .Release.Namespace }} svc {{ include "microbin.fullname" . }} -w
+{{- else }}
+
+Reach it from your machine with:
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "microbin.fullname" . }} 8080:{{ .Values.service.port }}
+and open http://127.0.0.1:8080
+{{- end }}
+
+microbin builds the links it generates from {{ include "microbin.publicUrl" . }}. If that is not the address you use, set `hostname`, `ingress.tls.enabled` or `publicUrl`.
+{{- if not (include "microbin.secretName" .) }}
+
+WARNING: no Secret is configured, so microbin uses its built-in default admin credentials (admin / m1cr0b1n). Set `secret.create` and `secret.data`, or `secret.name` to point at an existing Secret.
+{{- end }}
+{{- if not .Values.persistence.enabled }}
+
+WARNING: persistence is disabled. Pastes are stored in an emptyDir and are lost when the pod is rescheduled.
+{{- end }}

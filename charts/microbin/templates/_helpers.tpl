@@ -60,3 +60,57 @@ Create the name of the service account to use
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
+
+{{/*
+Image reference. The tag defaults to the chart appVersion.
+*/}}
+{{- define "microbin.image" -}}
+{{- printf "%s:%s" .Values.image.repository (default .Chart.AppVersion .Values.image.tag | toString) }}
+{{- end }}
+
+{{/*
+Image pull policy. Defaults to Always for the mutable "latest" tag, IfNotPresent otherwise.
+*/}}
+{{- define "microbin.pullPolicy" -}}
+{{- $tag := default .Chart.AppVersion .Values.image.tag | toString }}
+{{- default (ternary "Always" "IfNotPresent" (eq $tag "latest")) .Values.image.pullPolicy }}
+{{- end }}
+
+{{/*
+imagePullSecrets list, combining image.pullSecretName and imagePullSecrets. Renders nothing when both are empty.
+*/}}
+{{- define "microbin.imagePullSecrets" -}}
+{{- $secrets := list }}
+{{- with .Values.image.pullSecretName }}
+{{- $secrets = append $secrets (dict "name" .) }}
+{{- end }}
+{{- range .Values.imagePullSecrets }}
+{{- $secrets = append $secrets . }}
+{{- end }}
+{{- with $secrets }}
+imagePullSecrets:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}
+
+{{/*
+Name of the Secret loaded into the container environment. Empty when no Secret is in use.
+*/}}
+{{- define "microbin.secretName" -}}
+{{- if .Values.secret.name }}
+{{- .Values.secret.name }}
+{{- else if .Values.secret.create }}
+{{- include "microbin.fullname" . }}
+{{- end }}
+{{- end }}
+
+{{/*
+Public URL microbin uses when it generates links. The scheme follows ingress.tls.enabled unless publicUrl is set.
+*/}}
+{{- define "microbin.publicUrl" -}}
+{{- if .Values.publicUrl }}
+{{- .Values.publicUrl | trimSuffix "/" }}
+{{- else }}
+{{- printf "%s://%s" (ternary "https" "http" (default false .Values.ingress.tls.enabled)) .Values.hostname }}
+{{- end }}
+{{- end }}
