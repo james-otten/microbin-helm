@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "microbin.fullname" . }}-test-connection
+  labels:
+    {{- include "microbin.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  {{- with include "microbin.imagePullSecrets" . }}
+  {{- . | nindent 2 }}
+  {{- end }}
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: wget
+      image: "{{ .Values.tests.image.repository }}:{{ .Values.tests.image.tag }}"
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
+      # Any 2xx, 3xx or 401 response from the Service proves microbin is serving HTTP.
+      # 401 is what microbin returns for / when MICROBIN_BASIC_AUTH_* is set.
+      command:
+        - sh
+        - -c
+        - wget -q -S -O /dev/null -T 5 "$0" 2>&1 | grep -Eq "HTTP/1\.[01] (2[0-9][0-9]|3[0-9][0-9]|401)"
+        - http://{{ include "microbin.fullname" . }}:{{ .Values.service.port }}/

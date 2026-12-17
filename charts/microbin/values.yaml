@@ -1,14 +1,17 @@
 image:
   # -- microbin image repository
   repository: docker.io/danielszabo99/microbin
-  # -- microbin image pull policy
-  pullPolicy: IfNotPresent
-  # -- microbin image tag
-  tag: "latest"
-  # -- image pull secret name
+  # -- microbin image pull policy. Defaults to `Always` when the tag is `latest`, otherwise `IfNotPresent`
+  pullPolicy: ""
+  # -- microbin image tag. Defaults to the chart appVersion
+  tag: ""
+  # -- single image pull secret name. Kept for compatibility, prefer `imagePullSecrets`
   pullSecretName: ""
 
-# -- Environment variables. See https://microbin.eu/docs/installation-and-configuration/configuration Do not use for secrets, MICROBIN_PUBLIC_PATH, or MICROBIN_PORT
+# -- Image pull secrets, as a list of objects with a `name`, e.g. one entry named `regcred`
+imagePullSecrets: []
+
+# -- Environment variables. See https://microbin.eu/docs/installation-and-configuration/configuration Do not use for secrets (use `secret`), MICROBIN_PUBLIC_PATH (use `hostname` / `publicUrl`), or MICROBIN_PORT (use `service.containerPort`). May be set to null to render only the chart-managed variables
 env:
   # - name: MICROBIN_EDITABLE
   #   value: "true"
@@ -22,7 +25,7 @@ env:
   #   value: "false"
   # - name: MICROBIN_NO_LISTING
   #   value: "false"
-  # - name: MICROBIN_HIGHLIGHTSaccessModeYNTAX
+  # - name: MICROBIN_HIGHLIGHTSYNTAX
   #   value: "true"
   - name: MICROBIN_BIND
     value: "0.0.0.0"
@@ -82,11 +85,12 @@ env:
   #   value: "false"
 
 secret:
-  # -- enable secret creation
+  # -- Create a Secret from `secret.data` and load it into the container as environment variables
   create: false
-  # -- secret name for sensitive configuration values
-  name: "microbin"
-  data: []
+  # -- Name of the Secret holding sensitive configuration values. When `secret.create` is true it defaults to the release fullname. When `secret.create` is false and a name is set, that existing Secret must exist or the pod will not start. When both are unset no Secret is referenced and microbin uses its built-in default admin credentials
+  name: ""
+  # -- Secret contents, as a map of environment variable name to value
+  data: {}
     # MICROBIN_BASIC_AUTH_USERNAME: ""
     # MICROBIN_BASIC_AUTH_PASSWORD: ""
     # MICROBIN_ADMIN_USERNAME: "admin"
@@ -98,24 +102,59 @@ nameOverride: ""
 # -- This is to override the full name
 fullnameOverride: ""
 
+serviceAccount:
+  # -- Create a ServiceAccount for the microbin pod
+  create: true
+  # -- Name of the ServiceAccount. Defaults to the release fullname when `serviceAccount.create` is true, otherwise `default`
+  name: ""
+  # -- ServiceAccount annotations
+  annotations: {}
+  # -- Mount the ServiceAccount API token into the pod. microbin never talks to the Kubernetes API
+  automount: false
+
 # -- podAnnotations
 podAnnotations: {}
 
 # -- podLabels
 podLabels: {}
 
-# -- podSecurityContext
-podSecurityContext: {}
+# -- Pod security context. microbin does not need root: the defaults run it as an unprivileged user and make mounted volumes writable by it
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+# -- Container security context. The root filesystem is read-only, so microbin's data directory is always a mounted volume (see `persistence`)
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# -- Priority class name for the microbin pod
+priorityClassName: ""
 
 service:
-  # -- Service type to expose the microbin pod to cluster. Options are ClusterIP, NodePort, LoadBalancer, or ExternalName
+  # -- Service type to expose the microbin pod to cluster. Options are ClusterIP, NodePort, or LoadBalancer
   type: ClusterIP
+  # -- Service annotations
+  annotations: {}
   # -- Port to expose microbin service on
   port: 80
   # -- Target port for the microbin container
   containerPort: 8080
+  # -- Node port to use when `service.type` is NodePort or LoadBalancer. Allocated by the cluster when empty
+  nodePort: ""
 
+# -- Hostname microbin is served on. Used for the ingress rule and to build the public URL microbin puts in the links it generates
 hostname: chart-example.local
+
+# -- Full public URL of microbin, e.g. `https://bin.example.com`. Overrides the URL otherwise built from `hostname`. Set this when TLS is terminated in front of the cluster (e.g. by a load balancer) and `ingress.tls.enabled` is false
+publicUrl: ""
 
 ingress:
   # -- Enable Ingress controller for microbin
@@ -126,32 +165,72 @@ ingress:
   annotations: {}
     # kubernetes.io/ingress.class: nginx
     # kubernetes.io/tls-acme: "true"
+  # -- Additional hostnames to route to microbin, besides `hostname`
+  extraHosts: []
+    # - bin.example.org
   tls:
-    # -- Enable tls for microbin
+    # -- Enable tls for microbin. Also makes the public URL `https`
     enabled: false
-    # -- Secret name for tls
+    # -- Secret name for tls, covering `hostname`. Leave empty to use the ingress controller's default certificate
     secretName: microbin-tls
+  # -- Additional TLS entries, e.g. for `extraHosts`. Rendered as-is into `spec.tls`
+  extraTls: []
+    # - secretName: microbin-alt-tls
+    #   hosts:
+    #     - bin.example.org
 
-# -- microbin resources
-resources: {}
-  # limits:
-  #   cpu: 100m
-  #   memory: 128Mi
-  # requests:
-  #   cpu: 100m
-  #   memory: 128Mi
+networkPolicy:
+  # -- Create a NetworkPolicy that limits which sources can reach the microbin port. Only ingress is restricted: microbin needs outbound access for update checks
+  enabled: false
+  # -- Sources allowed to connect, as NetworkPolicyPeer entries, e.g. the ingress controller's namespace. When empty every source is allowed on the microbin port
+  ingressFrom: []
+    # - namespaceSelector:
+    #     matchLabels:
+    #       kubernetes.io/metadata.name: ingress-nginx
+
+# -- Startup probe. Holds off the liveness and readiness probes until microbin accepts connections. The probes check the TCP port rather than `GET /` because `/` returns 401 when MICROBIN_BASIC_AUTH_* is set. To use an HTTP probe instead set `tcpSocket: null` and add `httpGet`. Set to null to disable
+startupProbe:
+  tcpSocket:
+    port: http
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 30
+
+# -- Liveness probe. Set to null to disable
+livenessProbe:
+  tcpSocket:
+    port: http
+  periodSeconds: 10
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+# -- Readiness probe. Set to null to disable
+readinessProbe:
+  tcpSocket:
+    port: http
+  periodSeconds: 10
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+# -- microbin resources. Requests are sized from microbin's idle usage (about 6Mi). No limits are set because memory use grows with upload size
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
 
 persistence:
-  # -- Enable persistence for microbin
+  # -- Enable persistence for microbin. When disabled an emptyDir is mounted instead, so data survives container restarts but not pod rescheduling
   enabled: true
+  # -- Use an existing PersistentVolumeClaim instead of creating one from a volumeClaimTemplate
+  existingClaim: ""
   # -- Mount path for the microbin_data directory
   mountPath: /app/microbin_data
   # -- Access mode for the microbin volume
   accessMode: ReadWriteOnce
   # -- Size of the microbin PVC
   size: 1Gi
-  # -- Storage class of the microbin PVC
-  storageClass: standard
+  # -- Storage class of the microbin PVC. Empty uses the cluster default, "-" disables dynamic provisioning (`storageClassName: ""`)
+  storageClass: ""
 
 # -- nodeSelector
 nodeSelector: {}
@@ -161,3 +240,10 @@ tolerations: []
 
 # -- affinity
 affinity: {}
+
+tests:
+  image:
+    # -- Image used by the `helm test` pod. Needs `wget`, `grep` and `sh`
+    repository: docker.io/library/busybox
+    # -- Tag of the `helm test` image
+    tag: "1.37"
